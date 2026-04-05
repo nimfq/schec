@@ -1,4 +1,4 @@
-const STORAGE_KEY = "cashflow-notes-records-v2";
+const STORAGE_KEY = "cashflow-notes-records-v3";
 
 const state = {
   records: [],
@@ -75,10 +75,30 @@ function setLiveClock() {
   }
 }
 
+function migrateRecord(r) {
+  const date = r.date || (r.datetime ? String(r.datetime).slice(0, 10) : nowParts().date);
+  const time = r.time || (r.datetime ? String(r.datetime).slice(11, 19) : nowParts().time);
+  const qty = Number(r.qty ?? r.quantity ?? 1) || 1;
+  const price = Number(r.price ?? 0) || 0;
+  const total = Number(r.total ?? qty * price) || qty * price;
+
+  return {
+    id: String(r.id || crypto.randomUUID()),
+    item: String(r.item || "").trim(),
+    qty,
+    price,
+    total,
+    date,
+    time,
+    note: String(r.note || "").trim(),
+    createdAt: r.createdAt || new Date().toISOString(),
+  };
+}
+
 function loadRecords() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    state.records = raw ? JSON.parse(raw) : [];
+    state.records = raw ? JSON.parse(raw).map(migrateRecord).filter(r => r.item) : [];
   } catch (e) {
     state.records = [];
   }
@@ -271,19 +291,25 @@ function deleteSelected() {
 }
 
 function recordsToCSV(records) {
-  const headers = ["id","date","time","item","qty","price","total","note","createdAt"];
+  const headers = ["ID", "Дата", "Что продано", "Количество", "Цена за 1 шт.", "Итого", "Заметка"];
   const escapeCSV = (value) => {
     const text = String(value ?? "");
-    if (/[",\n;]/.test(text)) {
+    if (/["\n;]/.test(text)) {
       return `"${text.replaceAll('"', '""')}"`;
     }
     return text;
   };
 
-  const lines = [headers.join(";")];
+  const lines = ["\uFEFF" + headers.join(";")];
   for (const r of records) {
     lines.push([
-      r.id, r.date, r.time, r.item, r.qty, r.price, r.total, r.note || "", r.createdAt || ""
+      r.id,
+      `${r.date} ${r.time}`,
+      r.item,
+      r.qty,
+      Number(r.price).toFixed(2),
+      Number(r.total).toFixed(2),
+      r.note || ""
     ].map(escapeCSV).join(";"));
   }
   return lines.join("\n");
@@ -297,7 +323,7 @@ function downloadCSV() {
   const a = document.createElement("a");
   const stamp = nowParts().date;
   a.href = url;
-  a.download = `cashflow_export_${stamp}.csv`;
+  a.download = `cash_tracker_${stamp}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -306,15 +332,16 @@ function downloadCSV() {
 }
 
 function parseCSV(text) {
+  const cleanText = String(text || "").replace(/^\uFEFF/, "");
   const rows = [];
   let row = [];
   let cell = "";
   let i = 0;
   let inQuotes = false;
 
-  while (i < text.length) {
-    const char = text[i];
-    const next = text[i + 1];
+  while (i < cleanText.length) {
+    const char = cleanText[i];
+    const next = cleanText[i + 1];
 
     if (inQuotes) {
       if (char === '"' && next === '"') {
@@ -338,7 +365,7 @@ function parseCSV(text) {
       continue;
     }
 
-    if (char === ";") {
+    if (char === ';') {
       row.push(cell);
       cell = "";
       i++;
@@ -371,6 +398,52 @@ function parseCSV(text) {
   return rows;
 }
 
+function normalizeHeader(value) {
+  return String(value || "")
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, "е");
+}
+
+function findHeaderIndex(headers, aliases) {
+  const normalized = headers.map(normalizeHeader);
+  for (const alias of aliases) {
+    const idx = normalized.indexOf(normalizeHeader(alias));
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+function splitDateTime(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return { date: "", time: "" };
+
+  const isoMatch = raw.match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?$/);
+  if (isoMatch) {
+    return {
+      date: isoMatch[1],
+      time: isoMatch[2] || "00:00:00",
+    };
+  }
+
+  const ruMatch = raw.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?$/);
+  if (ruMatch) {
+    return {
+      date: `${ruMatch[3]}-${ruMatch[2]}-${ruMatch[1]}`,
+      time: ruMatch[4] || "00:00:00",
+    };
+  }
+
+  return { date: "", time: "" };
+}
+
+function toNumber(value) {
+  const text = String(value ?? "").trim().replace(/\s+/g, "").replace(",", ".");
+  const num = Number(text);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 function importCSV(file) {
   const reader = new FileReader();
   reader.onload = () => {
@@ -381,15 +454,24 @@ function importCSV(file) {
         return;
       }
 
-      const headers = rows[0].map(h => h.trim());
-      const idx = Object.fromEntries(headers.map((h, i) => [h, i]));
+      const headers = rows[0].map(h => String(h).trim());
 
-      const required = ["date", "time", "item", "qty", "price", "total"];
-      for (const key of required) {
-        if (!(key in idx)) {
-          showToast(`В CSV нет колонки: ${key}`);
-          return;
-        }
+      const idx = {
+        id: findHeaderIndex(headers, ["id", "ID"]),
+        date: findHeaderIndex(headers, ["date"]),
+        time: findHeaderIndex(headers, ["time", "время"]),
+        datetime: findHeaderIndex(headers, ["Дата", "datetime", "date time", "дата и время"]),
+        item: findHeaderIndex(headers, ["item", "Что продано", "товар", "наименование"]),
+        qty: findHeaderIndex(headers, ["qty", "quantity", "Количество", "кол-во"]),
+        price: findHeaderIndex(headers, ["price", "Цена за 1 шт.", "цена"]),
+        total: findHeaderIndex(headers, ["total", "Итого", "сумма"]),
+        note: findHeaderIndex(headers, ["note", "Заметка", "комментарий"]),
+        createdAt: findHeaderIndex(headers, ["createdAt", "created_at"]),
+      };
+
+      if (idx.item === -1 || idx.qty === -1 || idx.price === -1 || idx.total === -1 || (idx.datetime === -1 && idx.date === -1)) {
+        showToast("Формат CSV не распознан");
+        return;
       }
 
       let added = 0;
@@ -399,20 +481,30 @@ function importCSV(file) {
         const cols = rows[i];
         if (!cols || cols.every(c => !String(c).trim())) continue;
 
-        const item = cols[idx.item] ?? "";
-        const date = cols[idx.date] ?? "";
-        const time = cols[idx.time] ?? "";
-        const qty = Number(cols[idx.qty] ?? 0);
-        const price = Number(cols[idx.price] ?? 0);
-        const total = Number(cols[idx.total] ?? qty * price);
-        let id = (idx.id != null ? cols[idx.id] : "") || crypto.randomUUID();
+        const item = String(cols[idx.item] ?? "").trim();
+        const qty = toNumber(cols[idx.qty]);
+        const price = toNumber(cols[idx.price]);
+        const totalCandidate = idx.total !== -1 ? toNumber(cols[idx.total]) : NaN;
+        const total = Number.isFinite(totalCandidate) ? totalCandidate : qty * price;
+
+        let date = "";
+        let time = "";
+
+        if (idx.datetime !== -1) {
+          const parts = splitDateTime(cols[idx.datetime]);
+          date = parts.date;
+          time = parts.time;
+        }
+
+        if (!date && idx.date !== -1) date = String(cols[idx.date] ?? "").trim();
+        if (!time && idx.time !== -1) time = String(cols[idx.time] ?? "").trim();
+        if (time && /^\d{2}:\d{2}$/.test(time)) time += ":00";
+
+        let id = idx.id !== -1 ? String(cols[idx.id] ?? "").trim() : "";
+        if (!id || existingIds.has(id)) id = crypto.randomUUID();
 
         if (!item || !date || !time || !Number.isFinite(qty) || !Number.isFinite(price)) {
           continue;
-        }
-
-        if (existingIds.has(id)) {
-          id = crypto.randomUUID();
         }
 
         state.records.push({
@@ -423,8 +515,8 @@ function importCSV(file) {
           qty,
           price,
           total,
-          note: idx.note != null ? (cols[idx.note] ?? "") : "",
-          createdAt: idx.createdAt != null ? (cols[idx.createdAt] ?? "") : new Date().toISOString(),
+          note: idx.note !== -1 ? String(cols[idx.note] ?? "").trim() : "",
+          createdAt: idx.createdAt !== -1 ? String(cols[idx.createdAt] ?? "").trim() : new Date().toISOString(),
         });
         existingIds.add(id);
         added++;

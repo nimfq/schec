@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CashFlow Notes</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero">
+      <div>
+        <div class="eyebrow">Учёт налички</div>
+        <h1>CashFlow Notes</h1>
+        <p class="subtitle">Минималистичный журнал продаж с автодатой, суммой за смену и CSV.</p>
+      </div>
+      <div class="live-time-card">
+        <div class="muted">Сейчас</div>
+        <div id="liveDate" class="live-date">—</div>
+        <div id="liveTime" class="live-time">—</div>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="panel form-panel">
+        <div class="panel-head">
+          <h2>Новая запись</h2>
+          <button id="clearFormBtn" class="ghost-btn" type="button">Очистить</button>
+        </div>
+
+        <div class="field-grid">
+          <label class="field span-2">
+            <span>Что продано</span>
+            <input id="itemInput" type="text" placeholder="Например: Cola 0.5 / Шоколад / Наушники" />
+          </label>
+
+          <label class="field">
+            <span>Количество</span>
+            <input id="qtyInput" type="number" min="1" step="1" value="1" />
+          </label>
+
+          <label class="field">
+            <span>Цена за 1 шт.</span>
+            <input id="priceInput" type="number" min="0" step="0.01" placeholder="0.00" />
+          </label>
+
+          <label class="field span-2 total-field">
+            <span>Итог</span>
+            <div class="total-preview">
+              <strong id="totalPreview">0.00 ₽</strong>
+              <small>считается автоматически: количество × цена</small>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Дата</span>
+            <input id="dateInput" type="date" />
+          </label>
+
+          <label class="field">
+            <span>Время</span>
+            <input id="timeInput" type="time" step="1" />
+          </label>
+
+          <label class="field span-2">
+            <span>Заметка</span>
+            <textarea id="noteInput" rows="3" placeholder="Любая дополнительная информация"></textarea>
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button id="saveBtn" class="primary-btn" type="button">Сохранить запись</button>
+          <button id="deleteBtn" class="danger-btn hidden" type="button">Удалить запись</button>
+        </div>
+      </section>
+
+      <section class="panel stats-panel">
+        <div class="panel-head">
+          <h2>Сводка</h2>
+          <div class="chip">Автосохранение</div>
+        </div>
+
+        <div class="stats-grid">
+          <article class="stat-card glow">
+            <span class="stat-label">За смену</span>
+            <strong id="shiftTotal">0.00 ₽</strong>
+            <small id="shiftHint">по текущему фильтру</small>
+          </article>
+
+          <article class="stat-card">
+            <span class="stat-label">Записей</span>
+            <strong id="recordCount">0</strong>
+            <small>на экране</small>
+          </article>
+
+          <article class="stat-card">
+            <span class="stat-label">Средний чек</span>
+            <strong id="avgCheck">0.00 ₽</strong>
+            <small>по текущему фильтру</small>
+          </article>
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <label class="field compact">
+              <span>Дата смены</span>
+              <input id="filterDateInput" type="date" />
+            </label>
+
+            <button id="todayBtn" class="soft-btn" type="button">Сегодня</button>
+            <button id="allBtn" class="soft-btn" type="button">Все</button>
+          </div>
+
+          <div class="toolbar-right">
+            <label class="search-box">
+              <input id="searchInput" type="text" placeholder="Поиск по товару или заметке" />
+            </label>
+          </div>
+        </div>
+
+        <div class="csv-actions">
+          <button id="exportBtn" class="soft-btn" type="button">Экспорт CSV</button>
+          <label class="soft-btn file-btn" for="importFile">Импорт CSV</label>
+          <input id="importFile" type="file" accept=".csv,text/csv" />
+        </div>
+      </section>
+
+      <section class="panel table-panel">
+        <div class="panel-head">
+          <h2>История продаж</h2>
+          <div id="tableMeta" class="muted">0 записей</div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Дата</th>
+                <th>Время</th>
+                <th>Товар</th>
+                <th>Кол-во</th>
+                <th>Цена</th>
+                <th>Итог</th>
+                <th>Заметка</th>
+              </tr>
+            </thead>
+            <tbody id="recordsTable"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
